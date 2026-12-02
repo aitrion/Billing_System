@@ -1,0 +1,23 @@
+export function roundMoney(value) {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
+export function calculateProductTotal(quantity, price) {
+  const safeQuantity = Math.max(0, Number(quantity) || 0);
+  const safePrice = Math.max(0, Number(price) || 0);
+  return roundMoney(safeQuantity * safePrice);
+}
+
+export function calculateBill(products, discount = 0) {
+  const subtotal = roundMoney(products.reduce((sum, product) => {
+    return sum + calculateProductTotal(product.quantity, product.price);
+  }, 0));
+  const safeDiscount = Math.min(roundMoney(discount), subtotal);
+
+  return {
+    subtotal,
+    discount: safeDiscount,
+    grandTotal: roundMoney(subtotal - safeDiscount),
+    totalQuantity: roundMoney(products.reduce((sum, product) => sum + (Number(product.quantity) || 0), 0)),
+  };
+}
