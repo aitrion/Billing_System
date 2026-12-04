@@ -1,7 +1,7 @@
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 8mm;
   }
 
   body {
@@ -43,5 +43,20 @@
 
   .modal-body {
     padding: 0;
+  }
+
+  .invoice-copy {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .invoice-copy + .invoice-copy {
+    border-top: 1px dashed #777;
+    break-before: auto;
+  }
+
+  .invoice-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

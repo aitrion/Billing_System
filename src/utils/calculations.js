@@ -1,5 +1,24 @@
+import { getLocalDateKey } from './dateUtils.js'
+
 export function roundMoney(value) {
   return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
+export function calculateTodaySales(bills, currentDate = new Date()) {
+  const todayKey = getLocalDateKey(currentDate)
+  const seenBills = new Set()
+  const sales = (bills || []).reduce((sum, bill) => {
+    if (getLocalDateKey(bill.createdAt) !== todayKey) return sum
+
+    const identity = bill.id || bill.invoiceNumber
+    if (identity && seenBills.has(identity)) return sum
+    if (identity) seenBills.add(identity)
+
+    const total = Number(bill.grandTotal)
+    return sum + (Number.isFinite(total) ? total : 0)
+  }, 0)
+
+  return roundMoney(sales)
 }
 
 export function calculateProductTotal(quantity, price) {

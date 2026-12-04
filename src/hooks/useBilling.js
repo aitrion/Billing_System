@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { calculateBill } from '../utils/calculations';
 
-export function useBilling(initialProducts = []) {
+export function useBilling(initialProducts = [], initialDiscount = 0) {
   const [products, setProducts] = useState(initialProducts);
-  const [discount, setDiscount] = useState(0);
+  const [discount, setDiscount] = useState(initialDiscount);
 
   const totals = useMemo(() => calculateBill(products, discount), [products, discount]);
 
