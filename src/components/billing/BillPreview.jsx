@@ -1,18 +1,19 @@
 import { formatCurrency } from '../../utils/formatCurrency'
+import { formatBillDate } from '../../utils/dateUtils'
 
-export default function BillPreview({ bill, settings }) {
-  if (!bill) return <div className="empty-state">Generate a bill to preview it here.</div>
+function InvoiceCopy({ bill, shop, copyLabel }) {
   return (
-    <article className="invoice-preview">
+    <section className="invoice-copy">
+      <p className="invoice-copy-label">{copyLabel}</p>
       <header className="invoice-header">
         <div>
-          <h2>{settings.shopName}</h2>
-          <p>{settings.shopAddress}</p>
-          <p>{settings.shopMobile}</p>
+          <h2>{shop.shopName || 'My Shop'}</h2>
+          <p>{shop.shopAddress}</p>
+          <p>{shop.shopMobile}</p>
         </div>
         <div className="invoice-meta">
           <strong>{bill.invoiceNumber}</strong>
-          <span>{bill.createdAt}</span>
+          <span>{formatBillDate(bill.createdAt)}</span>
         </div>
       </header>
       <div className="invoice-customer">
@@ -33,6 +34,17 @@ export default function BillPreview({ bill, settings }) {
         <div><span>Discount</span><strong>{formatCurrency(bill.discount)}</strong></div>
         <div className="grand-total"><span>Grand Total</span><strong>{formatCurrency(bill.grandTotal)}</strong></div>
       </div>
+    </section>
+  )
+}
+
+export default function BillPreview({ bill, settings }) {
+  if (!bill) return <div className="empty-state">Generate a bill to preview it here.</div>
+  const shop = bill.shopDetails || settings || {}
+  return (
+    <article className="invoice-preview">
+      <InvoiceCopy bill={bill} shop={shop} copyLabel="OWNER COPY" />
+      <InvoiceCopy bill={bill} shop={shop} copyLabel="CUSTOMER COPY" />
     </article>
   )
 }

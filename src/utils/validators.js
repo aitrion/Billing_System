@@ -3,9 +3,21 @@ export function validateCustomer(customer) {
   if (!customer.name?.trim()) errors.name = 'Customer name is required.';
   if (!customer.mobile?.trim()) {
     errors.mobile = 'Mobile number is required.';
-  } else if (!/^\+?[0-9() -]{7,18}$/.test(customer.mobile.trim())) {
-    errors.mobile = 'Enter a valid mobile number.';
+  } else if (!/^\d{10}$/.test(customer.mobile)) {
+    errors.mobile = 'Enter a mobile number containing exactly 10 digits.';
   }
+  return errors;
+}
+
+export function validateSettings(settings) {
+  const errors = {};
+  if (!settings.shopName?.trim()) errors.shopName = 'Shop name is required.';
+  if (!settings.shopMobile?.trim()) {
+    errors.shopMobile = 'Shop mobile number is required.';
+  } else if (!/^\d{10}$/.test(settings.shopMobile)) {
+    errors.shopMobile = 'Enter a mobile number containing exactly 10 digits.';
+  }
+  if (!settings.shopAddress?.trim()) errors.shopAddress = 'Shop address is required.';
   return errors;
 }
 
@@ -16,8 +28,10 @@ export function validateProducts(products) {
   } else {
     products.forEach((product) => {
       if (!product.name?.trim()) errors[`name-${product.id}`] = 'Product name is required.';
-      if (Number(product.quantity) <= 0) errors[`quantity-${product.id}`] = 'Quantity must be greater than zero.';
-      if (Number(product.price) < 0) errors[`price-${product.id}`] = 'Price cannot be negative.';
+      const quantity = Number(product.quantity);
+      const price = Number(product.price);
+      if (!Number.isFinite(quantity) || quantity <= 0) errors[`quantity-${product.id}`] = 'Quantity must be greater than zero.';
+      if (!Number.isFinite(price) || price < 0) errors[`price-${product.id}`] = 'Price cannot be negative.';
     });
   }
   return errors;
