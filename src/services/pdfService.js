@@ -10,6 +10,19 @@ function safeText(value, fallback = '') {
   return String(value ?? fallback).replace(/\r\n/g, '\n').replace(/[^\x20-\x7E\u00A0-\u00FF\n]/g, '')
 }
 
+function assertFinalizableBill(bill) {
+  if (!bill || !Array.isArray(bill.products)) {
+    throw new Error('Quantity cannot be zero. Please enter a valid quantity.')
+  }
+  const invalidProduct = bill.products.find((product) => {
+    const quantity = Number(product.quantity)
+    return !Number.isFinite(quantity) || quantity <= 0
+  })
+  if (invalidProduct) {
+    throw new Error('Quantity cannot be zero. Please enter a valid quantity.')
+  }
+}
+
 function formatPdfCurrency(value) {
   return formatCurrency(value).replace(/^₹\s?/, 'INR ')
 }
@@ -69,7 +82,7 @@ function buildCopyPlan(doc, bill, settings) {
   }
 }
 
-function drawCopyHeader(doc, bill, plan, copyLabel, startY) {
+function drawCopyHeader(doc, bill, plan, copyLabel, startY, logoDataUrl) {
   const right = plan.pageWidth - PAGE_MARGIN
   let y = startY + 5
 
@@ -78,8 +91,15 @@ function drawCopyHeader(doc, bill, plan, copyLabel, startY) {
   doc.text(safeText(copyLabel), right, y, { align: 'right' })
 
   y += 7
+  if (logoDataUrl) {
+    try {
+      const type = logoDataUrl.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG'
+      doc.addImage(logoDataUrl, type, PAGE_MARGIN, y - 2, 18, 14, undefined, 'FAST')
+    } catch {}
+  }
+  const businessX = logoDataUrl ? PAGE_MARGIN + 20 : PAGE_MARGIN
   doc.setFontSize(13)
-  doc.text(plan.shopLines, PAGE_MARGIN, y)
+  doc.text(plan.shopLines, businessX, y)
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(8)
@@ -89,7 +109,7 @@ function drawCopyHeader(doc, bill, plan, copyLabel, startY) {
 
   y += Math.max(plan.shopLines.length * 5, plan.metaLines.length * LINE_HEIGHT)
   if (plan.businessLines.length) {
-    doc.text(plan.businessLines, PAGE_MARGIN, y)
+    doc.text(plan.businessLines, businessX, y)
     y += plan.businessLines.length * LINE_HEIGHT
   }
 
@@ -147,13 +167,16 @@ function drawSummary(doc, bill, y, plan) {
     ['Grand Total', bill.grandTotal, true],
   ]
 
-  y += 5
+  y += 8
   rows.forEach(([label, amount, isGrand]) => {
     doc.setFont('helvetica', isGrand ? 'bold' : 'normal')
     doc.setFontSize(isGrand ? 10 : 8)
+    if (isGrand) {
+      doc.setDrawColor(23, 32, 51)
+      doc.line(right - 60, y - 4, right, y - 4)
+    }
     doc.text(label, right - 58, y)
     doc.text(formatPdfCurrency(amount), right, y, { align: 'right' })
-    if (isGrand) doc.line(right - 60, y - 3, right, y - 3)
     y += isGrand ? 6 : 5
   })
 }
@@ -161,22 +184,23 @@ function drawSummary(doc, bill, y, plan) {
 function drawCopy(doc, bill, plan, copyLabel, startY) {
   const pageHeight = doc.internal.pageSize.getHeight()
   const bottom = pageHeight - PAGE_MARGIN
-  const right = plan.pageWidth - PAGE_MARGIN
   const products = plan.products.map((item) => ({ ...item, nameLines: [...item.nameLines] }))
-  let y = drawCopyHeader(doc, bill, plan, copyLabel, startY)
+  let y = drawCopyHeader(doc, bill, plan, copyLabel, startY, plan.logoDataUrl)
   let index = 0
   let pageHasRows = false
+  let pageCount = 1
 
   while (index < products.length) {
     const item = products[index]
     const isLast = index === products.length - 1
     const rowHeight = item.height
-    const reservedHeight = isLast ? SUMMARY_HEIGHT : 7
+    const reservedHeight = isLast ? SUMMARY_HEIGHT : 4
 
     if (y + rowHeight + reservedHeight > bottom && pageHasRows) {
       doc.addPage('a4', 'portrait')
       y = drawCopyHeader(doc, bill, plan, `${copyLabel} - CONTINUED`, PAGE_MARGIN)
       pageHasRows = false
+      pageCount += 1
     }
 
     if (rowHeight > bottom - y - reservedHeight) {
@@ -184,14 +208,17 @@ function drawCopy(doc, bill, plan, copyLabel, startY) {
       const lines = item.nameLines.length ? item.nameLines : ['']
       const remainingLines = lines.slice(lineCapacity)
       const firstPart = { ...item, nameLines: lines.slice(0, lineCapacity) }
-      y += drawProductRow(doc, firstPart, y, plan, true)
-      item.nameLines = remainingLines
-      if (remainingLines.length) {
-        doc.addPage('a4', 'portrait')
-        y = drawCopyHeader(doc, bill, plan, `${copyLabel} - CONTINUED`, PAGE_MARGIN)
-        item.height = Math.max(7, remainingLines.length * LINE_HEIGHT + 2)
-        pageHasRows = false
-        continue
+      if (firstPart.nameLines.length) {
+        y += drawProductRow(doc, firstPart, y, plan, true)
+        item.nameLines = remainingLines
+        if (remainingLines.length) {
+          doc.addPage('a4', 'portrait')
+          y = drawCopyHeader(doc, bill, plan, `${copyLabel} - CONTINUED`, PAGE_MARGIN)
+          item.height = Math.max(7, remainingLines.length * LINE_HEIGHT + 2)
+          pageHasRows = false
+          pageCount += 1
+          continue
+        }
       }
       pageHasRows = true
       index += 1
@@ -206,30 +233,67 @@ function drawCopy(doc, bill, plan, copyLabel, startY) {
   if (y + SUMMARY_HEIGHT > bottom) {
     doc.addPage('a4', 'portrait')
     y = drawCopyHeader(doc, bill, plan, `${copyLabel} - SUMMARY`, PAGE_MARGIN)
+    pageCount += 1
   }
   drawSummary(doc, bill, y, plan)
-  return y + SUMMARY_HEIGHT
+  return pageCount
 }
 
-function createBillDocument(bill, settings) {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-  const shop = getShopDetails(bill, settings)
-  const plan = buildCopyPlan(doc, bill, shop)
-  const availableHeight = doc.internal.pageSize.getHeight() - PAGE_MARGIN * 2
+async function loadLogoDataUrl(url) {
+  if (!url || typeof fetch === 'undefined') return null
+  try {
+    const response = await fetch(url)
+    if (!response.ok) return null
+    const blob = await response.blob()
+    if (!/^image\/(png|jpeg|jpg)$/i.test(blob.type)) return null
+    return await new Promise((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.onerror = () => resolve(null)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
+}
 
-  if (plan.height * 2 + 5 <= availableHeight) {
-    const firstBottom = drawCopy(doc, bill, plan, 'OWNER COPY', PAGE_MARGIN)
-    doc.setLineDashPattern([2, 2], 0)
-    doc.line(PAGE_MARGIN, firstBottom + 2, plan.pageWidth - PAGE_MARGIN, firstBottom + 2)
-    doc.setLineDashPattern([], 0)
-    drawCopy(doc, bill, plan, 'CUSTOMER COPY', firstBottom + 5)
-  } else {
-    drawCopy(doc, bill, plan, 'OWNER COPY', PAGE_MARGIN)
-    doc.addPage('a4', 'portrait')
-    drawCopy(doc, bill, plan, 'CUSTOMER COPY', PAGE_MARGIN)
+function drawShortCopy(doc, bill, plan, copyLabel, startY, logoDataUrl) {
+  let y = drawCopyHeader(doc, bill, plan, copyLabel, startY, logoDataUrl)
+  const bottom = startY + plan.sectionHeight
+  plan.products.forEach((item) => {
+    if (y + item.height + SUMMARY_HEIGHT > bottom) return
+    y += drawProductRow(doc, item, y, plan, true)
+  })
+  if (y + SUMMARY_HEIGHT <= bottom) drawSummary(doc, bill, y, plan)
+}
+
+async function createBillDocument(bill, settings) {
+  assertFinalizableBill(bill)
+  const shop = getShopDetails(bill, settings)
+  const logoDataUrl = await loadLogoDataUrl(shop.shopLogo)
+
+  const portrait = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const portraitPlan = buildCopyPlan(portrait, bill, shop)
+  portraitPlan.logoDataUrl = logoDataUrl
+  portraitPlan.sectionHeight = (portrait.internal.pageSize.getHeight() - PAGE_MARGIN * 2) / 2
+
+  if (portraitPlan.height <= portraitPlan.sectionHeight) {
+    const firstY = PAGE_MARGIN
+    const secondY = PAGE_MARGIN + portraitPlan.sectionHeight
+
+    drawShortCopy(portrait, bill, portraitPlan, 'CUSTOMER COPY', firstY, logoDataUrl)
+    portrait.setDrawColor(140, 148, 160)
+    portrait.setLineDashPattern([2, 2], 0)
+    portrait.line(PAGE_MARGIN, PAGE_MARGIN + portraitPlan.sectionHeight, portraitPlan.pageWidth - PAGE_MARGIN, PAGE_MARGIN + portraitPlan.sectionHeight)
+    portrait.setLineDashPattern([], 0)
+    drawShortCopy(portrait, bill, portraitPlan, 'OWNER COPY', secondY, logoDataUrl)
+    return portrait
   }
 
-  return doc
+  drawCopy(portrait, bill, portraitPlan, 'CUSTOMER COPY', PAGE_MARGIN)
+  portrait.addPage('a4', 'portrait')
+  drawCopy(portrait, bill, portraitPlan, 'OWNER COPY', PAGE_MARGIN)
+  return portrait
 }
 
 function filenameFor(bill) {
@@ -253,6 +317,7 @@ function copyMarkup(bill, settings, copyLabel) {
       <div class="copy-label">${escapeHtml(copyLabel)}</div>
       <header>
         <div class="shop">
+          ${shop.shopLogo ? `<img class="shop-logo" src="${escapeHtml(shop.shopLogo)}" alt="" onerror="this.style.display='none'">` : ''}
           <h1>${escapeHtml(shop.shopName || 'My Shop')}</h1>
           <p>${escapeHtml(shop.shopAddress || '')}</p>
           <p>Mobile: ${escapeHtml(shop.shopMobile || '')}</p>
@@ -274,49 +339,55 @@ function copyMarkup(bill, settings, copyLabel) {
       </table>
       <div class="totals">
         <div><span>Subtotal</span><strong>${escapeHtml(formatPdfCurrency(bill.subtotal))}</strong></div>
-        <div><span>Discount</span><strong>${escapeHtml(formatPdfCurrency(bill.discount))}</strong></div>
+        <div><span>Discount${bill.discountType === 'percentage' ? ` (${bill.discountValue || 0}%)` : ''}</span><strong>${escapeHtml(formatPdfCurrency(bill.discount))}</strong></div>
         <div class="grand"><span>Grand Total</span><strong>${escapeHtml(formatPdfCurrency(bill.grandTotal))}</strong></div>
       </div>
     </section>`
 }
 
 export function downloadBillPdf(bill, settings = {}) {
-  createBillDocument(bill, settings).save(filenameFor(bill))
+  return createBillDocument(bill, settings).then((doc) => doc.save(filenameFor(bill)))
 }
 
 export function createBillPdfBlob(bill, settings = {}) {
-  return createBillDocument(bill, settings).output('blob')
+  return createBillDocument(bill, settings).then((doc) => doc.output('blob'))
 }
 
 export function printBill(bill, settings = {}) {
+  try {
+    assertFinalizableBill(bill)
+  } catch (error) {
+    throw error
+  }
   const preview = window.open('', '_blank', 'width=900,height=700')
   if (!preview) return false
 
   const probe = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const copyHeight = estimatePrintHeight(probe, bill, settings)
-  const availableHeight = probe.internal.pageSize.getHeight() - PAGE_MARGIN * 2
-  const separateCopies = copyHeight * 2 + 5 > availableHeight
+  const sectionHeight = (probe.internal.pageSize.getHeight() - PAGE_MARGIN * 2) / 2
+  const separateCopies = copyHeight > sectionHeight
   const html = `<!doctype html><html><head><title>${escapeHtml(bill.invoiceNumber)}</title><style>
     @page { size: A4 portrait; margin: ${PAGE_MARGIN}mm; }
     * { box-sizing: border-box; }
     body { margin: 0; color: #172033; font-family: Arial, sans-serif; font-size: 9px; }
-    .copy { position: relative; padding: 5mm 2mm; break-inside: avoid; page-break-inside: avoid; }
+    .copy { position: relative; ${separateCopies ? 'break-inside: auto;' : 'height: calc(50% - 3mm); padding: 5mm 2mm; break-inside: avoid; page-break-inside: avoid;'} }
     .copy + .copy { border-top: 1px dashed #7b8494; margin-top: 3mm; }
     ${separateCopies ? '.copy + .copy { break-before: page; page-break-before: always; border-top: 0; margin-top: 0; }' : ''}
     .copy-label { position: absolute; right: 2mm; top: 1mm; font-size: 9px; font-weight: bold; }
     header { display: flex; justify-content: space-between; gap: 8mm; border-bottom: 1px solid #172033; padding: 4mm 0 2mm; }
-    .shop { width: 55%; overflow-wrap: anywhere; }.shop h1 { margin: 0 0 1mm; font-size: 14px; }.shop p { margin: .5mm 0; }
+    .shop { width: 55%; overflow-wrap: anywhere; }.shop-logo { float: left;width:18mm;height:14mm;object-fit:contain;margin-right:3mm }.shop h1 { margin: 0 0 1mm; font-size: 14px; }.shop p { margin: .5mm 0; }
     .invoice-meta { max-width: 40%; display: grid; text-align: right; overflow-wrap: anywhere; }
     .customer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm 5mm; margin: 3mm 0; }
     .customer div { display: grid; min-width: 0; overflow-wrap: anywhere; }.customer b { margin-bottom: .5mm; }.customer-address { grid-column: 1 / -1; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8px; }
+    thead { display: table-header-group; }
     th, td { border-bottom: 1px solid #dfe4ec; padding: 1.5mm 1mm; text-align: right; vertical-align: top; overflow-wrap: anywhere; }
     th:first-child, td:first-child { width: 47%; text-align: left; } th:nth-child(2), td:nth-child(2) { width: 13%; } th:nth-child(3), td:nth-child(3) { width: 20%; } th:last-child, td:last-child { width: 20%; }
     th { background: #f5f7fb; } tr { break-inside: avoid; page-break-inside: avoid; }
     .totals { width: min(60mm, 100%); margin: 3mm 0 0 auto; }.totals div { display: flex; justify-content: space-between; gap: 4mm; padding: 1mm 0; }
-    .totals .grand { border-top: 1px solid #172033; font-size: 10px; font-weight: bold; }
+    .totals .grand { border-top: 1px solid #172033; margin-top: 2mm; padding-top: 3mm; font-size: 10px; font-weight: bold; }
     @media print { .copy { orphans: 3; widows: 3; } }
-  </style></head><body>${copyMarkup(bill, settings, 'OWNER COPY')}${copyMarkup(bill, settings, 'CUSTOMER COPY')}<script>window.onload=()=>window.print();<\/script></body></html>`
+  </style></head><body>${copyMarkup(bill, settings, 'CUSTOMER COPY')}${copyMarkup(bill, settings, 'OWNER COPY')}<script>window.onload=()=>window.print();<\/script></body></html>`
 
   preview.document.open()
   preview.document.write(html)
@@ -325,7 +396,7 @@ export function printBill(bill, settings = {}) {
 }
 
 export async function shareBillPdf(bill, settings = {}) {
-  const blob = createBillPdfBlob(bill, settings)
+  const blob = await createBillPdfBlob(bill, settings)
   const filename = filenameFor(bill)
 
   if (typeof File !== 'undefined' && navigator.share && navigator.canShare) {

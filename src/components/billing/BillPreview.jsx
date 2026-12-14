@@ -6,10 +6,20 @@ function InvoiceCopy({ bill, shop, copyLabel }) {
     <section className="invoice-copy">
       <p className="invoice-copy-label">{copyLabel}</p>
       <header className="invoice-header">
-        <div>
-          <h2>{shop.shopName || 'My Shop'}</h2>
-          <p>{shop.shopAddress}</p>
-          <p>{shop.shopMobile}</p>
+        <div className="invoice-business">
+          {shop.shopLogo && (
+            <img
+              className="invoice-logo"
+              src={shop.shopLogo}
+              alt=""
+              onError={(event) => { event.currentTarget.style.display = 'none' }}
+            />
+          )}
+          <div>
+            <h2>{shop.shopName || 'My Shop'}</h2>
+            <p>{shop.shopAddress}</p>
+            <p>{shop.shopMobile}</p>
+          </div>
         </div>
         <div className="invoice-meta">
           <strong>{bill.invoiceNumber}</strong>
@@ -31,7 +41,7 @@ function InvoiceCopy({ bill, shop, copyLabel }) {
       </div>
       <div className="invoice-summary">
         <div><span>Subtotal</span><strong>{formatCurrency(bill.subtotal)}</strong></div>
-        <div><span>Discount</span><strong>{formatCurrency(bill.discount)}</strong></div>
+        <div><span>Discount{bill.discountType === 'percentage' ? ` (${bill.discountValue || 0}%)` : ''}</span><strong>{formatCurrency(bill.discount)}</strong></div>
         <div className="grand-total"><span>Grand Total</span><strong>{formatCurrency(bill.grandTotal)}</strong></div>
       </div>
     </section>

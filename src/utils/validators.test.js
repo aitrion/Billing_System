@@ -38,4 +38,7 @@ test('product validation accepts decimal quantities and rejects invalid quantiti
   assert.deepEqual(validateProducts([{ id: 'one', name: 'Rice', quantity: '0.1', price: '12.5' }]), {})
   assert.ok(validateProducts([{ id: 'one', name: 'Rice', quantity: '-1', price: '12.5' }])['quantity-one'])
   assert.ok(validateProducts([{ id: 'one', name: 'Rice', quantity: '1', price: 'NaN' }])['price-one'])
+  assert.equal(validateProducts([{ id: 'zero', name: 'Rice', quantity: '0', price: '12.5' }])['quantity-zero'],
+    'Quantity cannot be zero or negative.')
+  assert.ok(validateProducts([{ id: 'empty', name: 'Rice', quantity: '', price: '12.5' }])['quantity-empty'])
 })

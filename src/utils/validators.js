@@ -4,7 +4,7 @@ export function validateCustomer(customer) {
   if (!customer.mobile?.trim()) {
     errors.mobile = 'Mobile number is required.';
   } else if (!/^\d{10}$/.test(customer.mobile)) {
-    errors.mobile = 'Enter a mobile number containing exactly 10 digits.';
+    errors.mobile = 'Mobile number must contain exactly 10 digits.';
   }
   return errors;
 }
@@ -30,7 +30,9 @@ export function validateProducts(products) {
       if (!product.name?.trim()) errors[`name-${product.id}`] = 'Product name is required.';
       const quantity = Number(product.quantity);
       const price = Number(product.price);
-      if (!Number.isFinite(quantity) || quantity <= 0) errors[`quantity-${product.id}`] = 'Quantity must be greater than zero.';
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        errors[`quantity-${product.id}`] = 'Quantity cannot be zero or negative.'
+      }
       if (!Number.isFinite(price) || price < 0) errors[`price-${product.id}`] = 'Price cannot be negative.';
     });
   }

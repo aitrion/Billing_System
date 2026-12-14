@@ -28,6 +28,7 @@ export default function Settings() {
       shopName: settings.shopName.trim(),
       shopMobile: settings.shopMobile.trim(),
       shopAddress: settings.shopAddress.trim(),
+      shopLogo: settings.shopLogo?.trim() || '',
     };
 
     try {

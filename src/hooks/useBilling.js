@@ -1,16 +1,20 @@
 import { useMemo, useState } from 'react';
 import { calculateBill } from '../utils/calculations';
 
-export function useBilling(initialProducts = [], initialDiscount = 0) {
+export function useBilling(initialProducts = [], initialDiscount = 0, initialDiscountType = 'fixed') {
   const [products, setProducts] = useState(initialProducts);
   const [discount, setDiscount] = useState(initialDiscount);
+  const [discountType, setDiscountType] = useState(initialDiscountType);
 
-  const totals = useMemo(() => calculateBill(products, discount), [products, discount]);
+  const totals = useMemo(
+    () => calculateBill(products, discount, discountType),
+    [products, discount, discountType],
+  );
 
   const addProduct = () => {
     setProducts((current) => [...current, {
       id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-      name: '', quantity: 1, price: 0,
+      name: '', quantity: 0, price: 0,
     }]);
   };
 
@@ -22,5 +26,16 @@ export function useBilling(initialProducts = [], initialDiscount = 0) {
     setProducts((current) => current.filter((product) => product.id !== id));
   };
 
-  return { products, setProducts, discount, setDiscount, totals, addProduct, updateProduct, removeProduct };
+  return {
+    products,
+    setProducts,
+    discount,
+    discountType,
+    setDiscount,
+    setDiscountType,
+    totals,
+    addProduct,
+    updateProduct,
+    removeProduct,
+  };
 }
