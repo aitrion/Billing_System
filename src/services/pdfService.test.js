@@ -42,6 +42,15 @@ test('short bills produce one A4 portrait page with both labelled copies', async
   assert.equal((pdf.match(/\/MediaBox \[0 0 595\.279/g) || []).length, 1)
 })
 
+test('one, three, four, and five product bills fit on one A4 portrait page', async () => {
+  for (const productCount of [1, 3, 4, 5]) {
+    const pdf = await getPdfText(makeBill(productCount))
+    assert.equal((pdf.match(/\/MediaBox \[0 0 595\.279/g) || []).length, 1)
+    assert.match(pdf, /CUSTOMER COPY/)
+    assert.match(pdf, /OWNER COPY/)
+  }
+})
+
 test('longer bills put the two copies on separate A4 portrait pages', async () => {
   const pdf = await getPdfText(makeBill(12))
   assert.match(pdf, /OWNER COPY/)

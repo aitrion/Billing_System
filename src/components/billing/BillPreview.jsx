@@ -53,8 +53,8 @@ export default function BillPreview({ bill, settings }) {
   const shop = bill.shopDetails || settings || {}
   return (
     <article className="invoice-preview">
-      <InvoiceCopy bill={bill} shop={shop} copyLabel="OWNER COPY" />
       <InvoiceCopy bill={bill} shop={shop} copyLabel="CUSTOMER COPY" />
+      <InvoiceCopy bill={bill} shop={shop} copyLabel="OWNER COPY" />
     </article>
   )
 }

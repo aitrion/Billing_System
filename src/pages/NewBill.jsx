@@ -346,7 +346,7 @@ export default function NewBill() {
         <aside className="summary-card card">
           <p className="eyebrow">Bill summary</p><h2>Payment Details</h2>
           <dl>
-            <div><dt>Products</dt><dd>{billing.products.length}</dd></div>
+            <div><dt>Products</dt><dd>{billing.products.filter((product) => String(product.name || '').trim()).length}</dd></div>
             <div><dt>Total Quantity</dt><dd>{billing.totals.totalQuantity}</dd></div>
             <div><dt>Subtotal</dt><dd>{formatCurrency(billing.totals.subtotal)}</dd></div>
           </dl>

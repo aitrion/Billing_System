@@ -260,11 +260,17 @@ async function loadLogoDataUrl(url) {
 function drawShortCopy(doc, bill, plan, copyLabel, startY, logoDataUrl) {
   let y = drawCopyHeader(doc, bill, plan, copyLabel, startY, logoDataUrl)
   const bottom = startY + plan.sectionHeight
-  plan.products.forEach((item) => {
-    if (y + item.height + SUMMARY_HEIGHT > bottom) return
+  for (const item of plan.products) {
+    if (y + item.height + SUMMARY_HEIGHT > bottom) {
+      return false
+    }
     y += drawProductRow(doc, item, y, plan, true)
-  })
-  if (y + SUMMARY_HEIGHT <= bottom) drawSummary(doc, bill, y, plan)
+  }
+  if (y + SUMMARY_HEIGHT <= bottom) {
+    drawSummary(doc, bill, y, plan)
+    return true
+  }
+  return false
 }
 
 async function createBillDocument(bill, settings) {
@@ -275,19 +281,21 @@ async function createBillDocument(bill, settings) {
   const portrait = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const portraitPlan = buildCopyPlan(portrait, bill, shop)
   portraitPlan.logoDataUrl = logoDataUrl
-  portraitPlan.sectionHeight = (portrait.internal.pageSize.getHeight() - PAGE_MARGIN * 2) / 2
+  portraitPlan.sectionHeight = portrait.internal.pageSize.getHeight() / 2
 
   if (portraitPlan.height <= portraitPlan.sectionHeight) {
-    const firstY = PAGE_MARGIN
-    const secondY = PAGE_MARGIN + portraitPlan.sectionHeight
+    const firstY = 0
+    const secondY = portraitPlan.sectionHeight
 
-    drawShortCopy(portrait, bill, portraitPlan, 'CUSTOMER COPY', firstY, logoDataUrl)
+    const customerFits = drawShortCopy(portrait, bill, portraitPlan, 'CUSTOMER COPY', firstY, logoDataUrl)
+    const ownerFits = drawShortCopy(portrait, bill, portraitPlan, 'OWNER COPY', secondY, logoDataUrl)
+    if (customerFits && ownerFits) {
     portrait.setDrawColor(140, 148, 160)
     portrait.setLineDashPattern([2, 2], 0)
-    portrait.line(PAGE_MARGIN, PAGE_MARGIN + portraitPlan.sectionHeight, portraitPlan.pageWidth - PAGE_MARGIN, PAGE_MARGIN + portraitPlan.sectionHeight)
+      portrait.line(PAGE_MARGIN, portraitPlan.sectionHeight, portraitPlan.pageWidth - PAGE_MARGIN, portraitPlan.sectionHeight)
     portrait.setLineDashPattern([], 0)
-    drawShortCopy(portrait, bill, portraitPlan, 'OWNER COPY', secondY, logoDataUrl)
-    return portrait
+      return portrait
+    }
   }
 
   drawCopy(portrait, bill, portraitPlan, 'CUSTOMER COPY', PAGE_MARGIN)
@@ -318,21 +326,22 @@ function copyMarkup(bill, settings, copyLabel) {
       <header>
         <div class="shop">
           ${shop.shopLogo ? `<img class="shop-logo" src="${escapeHtml(shop.shopLogo)}" alt="" onerror="this.style.display='none'">` : ''}
-          <h1>${escapeHtml(shop.shopName || 'My Shop')}</h1>
-          <p>${escapeHtml(shop.shopAddress || '')}</p>
-          <p>Mobile: ${escapeHtml(shop.shopMobile || '')}</p>
-          ${shop.shopEmail ? `<p>Email: ${escapeHtml(shop.shopEmail)}</p>` : ''}
-          ${shop.gstNumber ? `<p>GST: ${escapeHtml(shop.gstNumber)}</p>` : ''}
+          <div class="shop-details">
+            <h1>${escapeHtml(shop.shopName || 'My Shop')}</h1>
+            ${shop.shopAddress ? `<p>${escapeHtml(shop.shopAddress)}</p>` : ''}
+            <p>Mobile: ${escapeHtml(shop.shopMobile || '')}</p>
+            ${shop.shopEmail ? `<p>Email: ${escapeHtml(shop.shopEmail)}</p>` : ''}
+            ${shop.gstNumber ? `<p>GST: ${escapeHtml(shop.gstNumber)}</p>` : ''}
+          </div>
         </div>
         <div class="invoice-meta"><strong>${escapeHtml(bill.invoiceNumber)}</strong><span>${escapeHtml(formatBillDate(bill.createdAt))}</span></div>
       </header>
-      <div class="customer">
-        <div><b>Customer</b><span>${escapeHtml(bill.customer.name)}</span></div>
-        <div><b>Mobile</b><span>${escapeHtml(bill.customer.mobile)}</span></div>
-        ${bill.customer.address ? `<div class="customer-address"><b>Address</b><span>${escapeHtml(bill.customer.address)}</span></div>` : ''}
-      </div>
+      <div class="customer">Customer: ${escapeHtml(bill.customer.name)}<br>Mobile: ${escapeHtml(bill.customer.mobile)}${bill.customer.address ? `<br>Address: ${escapeHtml(bill.customer.address)}` : ''}</div>
       <table>
-        <thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Total</th></tr></thead>
+        <thead>
+          <tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Total</th></tr>
+          <tr class="table-gap" aria-hidden="true"><td colspan="4"></td></tr>
+        </thead>
         <tbody>${bill.products.map((product) => `
           <tr><td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.quantity)}</td><td>${escapeHtml(formatPdfCurrency(product.price))}</td><td>${escapeHtml(formatPdfCurrency(Number(product.quantity) * Number(product.price)))}</td></tr>
         `).join('')}</tbody>
@@ -364,28 +373,41 @@ export function printBill(bill, settings = {}) {
 
   const probe = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const copyHeight = estimatePrintHeight(probe, bill, settings)
-  const sectionHeight = (probe.internal.pageSize.getHeight() - PAGE_MARGIN * 2) / 2
+  const sectionHeight = probe.internal.pageSize.getHeight() / 2
   const separateCopies = copyHeight > sectionHeight
   const html = `<!doctype html><html><head><title>${escapeHtml(bill.invoiceNumber)}</title><style>
-    @page { size: A4 portrait; margin: ${PAGE_MARGIN}mm; }
+    @page { size: A4 portrait; margin: 0; }
     * { box-sizing: border-box; }
-    body { margin: 0; color: #172033; font-family: Arial, sans-serif; font-size: 9px; }
-    .copy { position: relative; ${separateCopies ? 'break-inside: auto;' : 'height: calc(50% - 3mm); padding: 5mm 2mm; break-inside: avoid; page-break-inside: avoid;'} }
-    .copy + .copy { border-top: 1px dashed #7b8494; margin-top: 3mm; }
-    ${separateCopies ? '.copy + .copy { break-before: page; page-break-before: always; border-top: 0; margin-top: 0; }' : ''}
-    .copy-label { position: absolute; right: 2mm; top: 1mm; font-size: 9px; font-weight: bold; }
-    header { display: flex; justify-content: space-between; gap: 8mm; border-bottom: 1px solid #172033; padding: 4mm 0 2mm; }
-    .shop { width: 55%; overflow-wrap: anywhere; }.shop-logo { float: left;width:18mm;height:14mm;object-fit:contain;margin-right:3mm }.shop h1 { margin: 0 0 1mm; font-size: 14px; }.shop p { margin: .5mm 0; }
-    .invoice-meta { max-width: 40%; display: grid; text-align: right; overflow-wrap: anywhere; }
-    .customer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm 5mm; margin: 3mm 0; }
-    .customer div { display: grid; min-width: 0; overflow-wrap: anywhere; }.customer b { margin-bottom: .5mm; }.customer-address { grid-column: 1 / -1; }
-    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8px; }
+    html, body { width: 210mm; margin: 0; }
+    body { color: #172033; font-family: Helvetica, Arial, sans-serif; font-size: 8pt; line-height: 4.5mm; }
+    ${separateCopies ? 'body { min-height: 297mm; }' : `body { height: ${sectionHeight * 2}mm; }`}
+    .copy { display: flow-root; position: relative; width: 210mm; ${separateCopies ? 'padding: 12mm; break-inside: auto;' : `height: ${sectionHeight}mm; padding: 0 12mm; break-inside: avoid; page-break-inside: avoid;`} }
+    ${separateCopies
+      ? '.copy + .copy { break-before: page; page-break-before: always; }'
+      : '.copy + .copy::before { position: absolute; top: 0; right: 12mm; left: 12mm; border-top: 1px dashed #7b8494; content: ""; }'}
+    .copy-label { position: absolute; right: 12mm; top: ${separateCopies ? '14mm' : '2mm'}; font-size: 9pt; line-height: 4.5mm; font-weight: bold; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 7%; margin-top: 9mm; border-bottom: 1px solid #172033; padding: 0 0 5mm; }
+    .shop { display: flex; align-items: flex-start; gap: 2mm; width: 53%; min-width: 0; overflow-wrap: anywhere; }
+    .shop-logo { flex: none; width: 18mm; height: 14mm; margin-top: 1mm; object-fit: contain; }
+    .shop-details { min-width: 0; }
+    .shop h1 { margin: 0; font-size: 13pt; line-height: 5mm; }
+    .shop p { margin: 0; font-size: 8pt; line-height: 4.5mm; }
+    .shop-details p:first-of-type { margin-top: 4mm; }
+    .invoice-meta { display: grid; width: 40%; text-align: right; overflow-wrap: anywhere; font-size: 8pt; line-height: 4.5mm; }
+    .customer { margin: 2mm 0 6mm; line-height: 4.5mm; overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 8pt; }
     thead { display: table-header-group; }
-    th, td { border-bottom: 1px solid #dfe4ec; padding: 1.5mm 1mm; text-align: right; vertical-align: top; overflow-wrap: anywhere; }
-    th:first-child, td:first-child { width: 47%; text-align: left; } th:nth-child(2), td:nth-child(2) { width: 13%; } th:nth-child(3), td:nth-child(3) { width: 20%; } th:last-child, td:last-child { width: 20%; }
-    th { background: #f5f7fb; } tr { break-inside: avoid; page-break-inside: avoid; }
-    .totals { width: min(60mm, 100%); margin: 3mm 0 0 auto; }.totals div { display: flex; justify-content: space-between; gap: 4mm; padding: 1mm 0; }
-    .totals .grand { border-top: 1px solid #172033; margin-top: 2mm; padding-top: 3mm; font-size: 10px; font-weight: bold; }
+    th, td { border-bottom: 1px solid #dfe4ec; padding: 1.25mm 0; text-align: right; vertical-align: middle; line-height: 4.5mm; overflow-wrap: anywhere; }
+    th:first-child, td:first-child { width: 47%; padding-left: 2mm; text-align: left; }
+    th:nth-child(2), td:nth-child(2) { width: 18%; padding-right: 0; }
+    th:nth-child(3), td:nth-child(3) { width: 18%; padding-right: 0; }
+    th:last-child, td:last-child { width: 17%; padding-right: 2mm; }
+    th { height: 7mm; padding-top: 0; padding-bottom: 0; background: #f5f7fb; }
+    .table-gap td { height: 2mm; padding: 0; border: 0; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    .totals { width: 60mm; margin: 5mm 0 0 auto; padding-left: 2mm; }
+    .totals div { display: flex; justify-content: space-between; gap: 4mm; padding: 0; line-height: 5mm; }
+    .totals .grand { margin-top: -1mm; border-top: 1px solid #172033; font-size: 10pt; font-weight: bold; line-height: 6mm; }
     @media print { .copy { orphans: 3; widows: 3; } }
   </style></head><body>${copyMarkup(bill, settings, 'CUSTOMER COPY')}${copyMarkup(bill, settings, 'OWNER COPY')}<script>window.onload=()=>window.print();<\/script></body></html>`
 
