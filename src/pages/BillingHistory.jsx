@@ -48,9 +48,9 @@ export default function BillingHistory() {
     }
   }
 
-  const download = (bill) => {
+  const download = async (bill) => {
     try {
-      downloadBillPdf(bill, settings)
+      await downloadBillPdf(bill, settings)
       setStatus(`${bill.invoiceNumber} PDF downloaded.`)
       setActionError('')
     } catch (error) {

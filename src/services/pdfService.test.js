@@ -28,7 +28,7 @@ function makeBill(productCount) {
 }
 
 async function getPdfText(bill) {
-  const blob = createBillPdfBlob(bill, settings)
+  const blob = await createBillPdfBlob(bill, settings)
   return Buffer.from(await blob.arrayBuffer()).toString('latin1')
 }
 
@@ -42,11 +42,33 @@ test('short bills produce one A4 portrait page with both labelled copies', async
   assert.equal((pdf.match(/\/MediaBox \[0 0 595\.279/g) || []).length, 1)
 })
 
+test('one, three, four, and five product bills fit on one A4 portrait page', async () => {
+  for (const productCount of [1, 3, 4, 5]) {
+    const pdf = await getPdfText(makeBill(productCount))
+    assert.equal((pdf.match(/\/MediaBox \[0 0 595\.279/g) || []).length, 1)
+    assert.match(pdf, /CUSTOMER COPY/)
+    assert.match(pdf, /OWNER COPY/)
+  }
+})
+
 test('longer bills put the two copies on separate A4 portrait pages', async () => {
   const pdf = await getPdfText(makeBill(12))
   assert.match(pdf, /OWNER COPY/)
   assert.match(pdf, /CUSTOMER COPY/)
   assert.equal((pdf.match(/\/MediaBox \[0 0 595\.279/g) || []).length, 2)
+})
+
+test('very long bills paginate customer and owner copies independently', async () => {
+  const bill = makeBill(120)
+  bill.products.forEach((product, index) => {
+    product.name = `Long product name ${index + 1} with wrapping text and additional descriptive details`
+  })
+  const pdf = await getPdfText(bill)
+  const pageCount = (pdf.match(/\/MediaBox \[0 0 595\.279/g) || []).length
+  assert.ok(pageCount >= 4)
+  assert.equal(pageCount % 2, 0)
+  assert.match(pdf, /OWNER COPY/)
+  assert.match(pdf, /CUSTOMER COPY/)
 })
 
 test('unsupported file sharing downloads the PDF and opens WhatsApp with a manual-attachment message', async (context) => {

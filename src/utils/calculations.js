@@ -27,11 +27,14 @@ export function calculateProductTotal(quantity, price) {
   return roundMoney(safeQuantity * safePrice);
 }
 
-export function calculateBill(products, discount = 0) {
+export function calculateBill(products, discount = 0, discountType = 'fixed') {
   const subtotal = roundMoney(products.reduce((sum, product) => {
     return sum + calculateProductTotal(product.quantity, product.price);
   }, 0));
-  const safeDiscount = Math.min(roundMoney(discount), subtotal);
+  const safeDiscountValue = Math.max(0, roundMoney(discount));
+  const safeDiscount = discountType === 'percentage'
+    ? roundMoney(subtotal * Math.min(safeDiscountValue, 100) / 100)
+    : Math.min(safeDiscountValue, subtotal);
 
   return {
     subtotal,
